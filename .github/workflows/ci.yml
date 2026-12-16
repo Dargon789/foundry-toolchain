@@ -32,92 +32,100 @@ jobs:
           - { os: macos-15-intel, arch: x64 } # foundry_v[ersion]_darwin_amd64.tar.gz
           - { os: windows-latest, arch: x64 } # foundry_v[ersion]_windows_amd64.zip
         version: [stable, nightly]
-        network: [ethereum, tempo]
         include:
           # Both with and without `v` prefix.
-          - network: ethereum
-            version: 1.5.0
+          - version: 1.5.0
             config:
               os: ubuntu-latest
               arch: x64
-          - network: ethereum
-            version: v1.5.0
+          - version: v1.5.0
             config:
               os: ubuntu-latest
               arch: x64
-        exclude:
-          - network: tempo
-            version: stable
     permissions:
+      id-token: write
       contents: read
     steps:
-      - uses: actions/checkout@v6
+      - name: Secure runner
+        uses: tempoxyz/gh-actions/actions/secure-runner@d5402286a7abdfb7232173b3228d56473feb8a66 # 2026-09-29T02-04-45Z-d5402286
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Use Node.js 24.x
-        uses: actions/setup-node@v6
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.x
+          node-version-file: ".nvmrc"
+          cache: "pnpm"
 
       - name: Install dependencies
-        run: npm ci --ignore-scripts
+        run: pnpm install --frozen-lockfile
 
       - name: Rebuild dist/
-        run: npm run build
+        run: pnpm run build
 
       - name: Test action installation (${{ matrix.version }})
         uses: ./
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         with:
-          network: ${{ matrix.network }}
           version: ${{ matrix.version }}
           cache: false
 
-      - name: Verify Foundry installation (${{ matrix.network }})
+      - name: Verify Foundry installation
         shell: bash
         run: |
-          if [[ "${{ matrix.network }}" == "tempo" ]]; then
-            forge --version
-            cast --version
-          else
-            forge --version
-            cast --version
-            anvil --version
-            chisel --version
-          fi
+          forge --version
+          cast --version
+          anvil --version
+          chisel --version
 
-      - name: Test basic Foundry functionality (${{ matrix.network }})
+      - name: Test basic Foundry functionality (default)
         shell: bash
         run: |
-          if [[ "${{ matrix.network }}" == "tempo" ]]; then
-            forge init -n tempo test-project --force
-          else
-            forge init test-project --force
-          fi
-
+          forge init test-project --force
           cd test-project
+          forge build
+          forge test -vvv
+
+      - name: Test basic Foundry functionality (tempo)
+        if: matrix.version == 'nightly'
+        shell: bash
+        run: |
+          forge init test-project-tempo -n tempo --force
+          cd test-project-tempo
           forge build
           forge test -vvv
 
   match:
     runs-on: ubuntu-latest
     permissions:
+      id-token: write
       contents: read
     steps:
-      - uses: actions/checkout@v6
+      - name: Secure runner
+        uses: tempoxyz/gh-actions/actions/secure-runner@d5402286a7abdfb7232173b3228d56473feb8a66 # 2026-09-29T02-04-45Z-d5402286
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Use Node.js 24.x
-        uses: actions/setup-node@v6
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.x
+          node-version-file: ".nvmrc"
+          cache: "pnpm"
 
       - name: Install dependencies
-        run: npm ci --ignore-scripts
+        run: pnpm install --frozen-lockfile
 
       - name: Rebuild dist/
-        run: npm run build
+        run: pnpm run build
 
       - name: Compare the expected and actual dist/ directories
         run: |
@@ -129,7 +137,7 @@ jobs:
         id: diff
 
       # If index.js was different than expected, upload the expected version as an artifact
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ failure() && steps.diff.conclusion == 'failure' }}
         with:
           name: dist
@@ -139,6 +147,7 @@ jobs:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
     permissions:
+      id-token: write
       security-events: write
       actions: read
       contents: read
@@ -153,33 +162,40 @@ jobs:
             build-mode: none
 
     steps:
+      - name: Secure runner
+        uses: tempoxyz/gh-actions/actions/secure-runner@d5402286a7abdfb7232173b3228d56473feb8a66 # 2026-09-29T02-04-45Z-d5402286
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
 
-      - name: Setup environment (JavaScript)
+      - name: Set up pnpm
         if: matrix.language == 'javascript'
-        uses: actions/setup-node@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        if: matrix.language == 'javascript'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.x
+          node-version-file: ".nvmrc"
+          cache: "pnpm"
 
       - name: Install dependencies (JavaScript)
         if: matrix.language == 'javascript'
-        run: npm ci --ignore-scripts
+        run: pnpm install --frozen-lockfile
 
       - name: Build (JavaScript)
         if: matrix.language == 'javascript'
-        run: npm run build
+        run: pnpm run build
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: "/language:${{matrix.language}}"
 
@@ -193,6 +209,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Decide whether the needed jobs succeeded or failed
-        uses: re-actors/alls-green@05ac9388f0aebcb5727afa17fcccfecd6f8ec5fe # release/v1
+        uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
         with:
           jobs: ${{ toJSON(needs) }}
